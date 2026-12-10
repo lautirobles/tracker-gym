@@ -1,3 +1,4 @@
+// Servidor para desarrollo local. En Vercel el punto de entrada es api/index.js.
 import { crearApp } from './app.js';
 import { config } from './config.js';
 import { pool } from './db/pool.js';

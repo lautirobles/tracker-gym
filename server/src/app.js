@@ -11,7 +11,7 @@ export function crearApp() {
   app.use(cors({ origin: config.origenesCors }));
   app.use(express.json({ limit: '100kb' }));
 
-  // Sin autenticación: la usa Render para saber si el servicio está vivo.
+  // Sin autenticación: sirve para chequear que la API responde.
   app.get('/api/salud', (req, res) => res.json({ ok: true }));
 
   app.use('/api', autenticar, rutas);

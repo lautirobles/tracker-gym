@@ -9,7 +9,8 @@
   "scripts": {
     "dev": "node --watch --env-file-if-exists=.env src/index.js",
     "start": "node --env-file-if-exists=.env src/index.js",
-    "migrar": "node --env-file-if-exists=.env src/db/migrar.js"
+    "migrar": "node --env-file-if-exists=.env src/db/migrar.js",
+    "vercel-build": "node src/db/migrar.js"
   },
   "dependencies": {
     "cors": "^2.8.5",

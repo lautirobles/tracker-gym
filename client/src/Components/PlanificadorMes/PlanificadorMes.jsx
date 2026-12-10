@@ -37,6 +37,20 @@ export default function PlanificadorMes({
   const [sucio, setSucio] = useState(false);
   const [diaActivoId, setDiaActivoId] = useState(null);
   const [mensaje, setMensaje] = useState('');
+  const [guardando, setGuardando] = useState(false);
+
+  /** Corre un guardado. Si falla, el error lo muestra App y acá no se da por hecho. */
+  const guardar = async (accion) => {
+    setGuardando(true);
+    try {
+      await accion();
+      return true;
+    } catch {
+      return false;
+    } finally {
+      setGuardando(false);
+    }
+  };
 
   // Formulario para agregar un ejercicio
   const [busqueda, setBusqueda] = useState('');
@@ -122,12 +136,16 @@ export default function PlanificadorMes({
 
   const handleAgregarEjercicio = async (e) => {
     e.preventDefault();
-    if (!consulta || !diaSeleccionado) return;
+    if (!consulta || !diaSeleccionado || guardando) return;
 
-    const ejercicio =
-      catalogo.find((x) => x.id === seleccionId) ??
-      catalogo.find((x) => normalizar(x.nombre) === consulta) ??
-      (await onCrearEjercicio(busqueda));
+    let ejercicio =
+      catalogo.find((x) => x.id === seleccionId) ?? catalogo.find((x) => normalizar(x.nombre) === consulta);
+    if (!ejercicio) {
+      const creado = await guardar(async () => {
+        ejercicio = await onCrearEjercicio(busqueda);
+      });
+      if (!creado) return;
+    }
 
     if (yaEnDia.has(ejercicio.id)) {
       setAviso(`${ejercicio.nombre} ya está en este día.`);
@@ -151,7 +169,11 @@ export default function PlanificadorMes({
   const handleGuardar = async () => {
     const plan = {
       ...borrador,
-      dias: borrador.dias.map((d, i) => ({ ...d, nombre: d.nombre.trim() || `Día ${i + 1}` })),
+      dias: borrador.dias.map((d, i) => ({
+        ...d,
+        nombre: d.nombre.trim() || `Día ${i + 1}`,
+        ejercicios: d.ejercicios.map((ex) => ({ ...ex, seriesMeta: ex.seriesMeta.trim() || '4x8' })),
+      })),
     };
     const huerfanos = datosHuerfanos(plan, registros, salteados);
     const perdidos = huerfanos.registros.length + huerfanos.salteados.length;
@@ -164,15 +186,14 @@ export default function PlanificadorMes({
       return;
     }
     const nuevo = !guardado;
-    await onGuardarPlan(plan, { activar: nuevo });
+    if (!(await guardar(() => onGuardarPlan(plan, { activar: nuevo })))) return;
     setBorrador(plan);
     setSucio(false);
     setMensaje(nuevo ? 'Plan guardado. Ya lo podés usar en Hoy.' : 'Plan guardado');
   };
 
   const handleActivar = async () => {
-    await onActivarPlan(borrador.id);
-    setMensaje('Ahora Hoy usa este mes');
+    if (await guardar(() => onActivarPlan(borrador.id))) setMensaje('Ahora Hoy usa este mes');
   };
 
   return (
@@ -216,7 +237,8 @@ export default function PlanificadorMes({
             <button
               type="button"
               onClick={handleActivar}
-              className="h-11 px-3 border-2 border-tinta bg-papel font-bold uppercase tracking-[0.08em] text-sm hover:bg-tinta hover:text-papel transition-colors"
+              disabled={guardando}
+              className="disabled:opacity-60 h-11 px-3 border-2 border-tinta bg-papel font-bold uppercase tracking-[0.08em] text-sm hover:bg-tinta hover:text-papel transition-colors"
             >
               Usar este mes en Hoy
             </button>
@@ -353,7 +375,8 @@ export default function PlanificadorMes({
               </label>
               <button
                 type="submit"
-                className="h-11 px-4 inline-flex items-center gap-2 border-2 border-tinta bg-tinta text-papel font-bold uppercase tracking-[0.08em] text-sm hover:bg-birome hover:border-birome transition-colors"
+                disabled={guardando}
+                className="disabled:opacity-60 h-11 px-4 inline-flex items-center gap-2 border-2 border-tinta bg-tinta text-papel font-bold uppercase tracking-[0.08em] text-sm hover:bg-birome hover:border-birome transition-colors"
               >
                 <IconoMas />
                 {esNuevo ? 'Crear y agregar' : 'Agregar'}
@@ -438,9 +461,10 @@ export default function PlanificadorMes({
       <button
         type="button"
         onClick={handleGuardar}
-        className="mt-6 w-full h-14 border-2 border-birome bg-birome text-white font-bold uppercase tracking-[0.1em] text-lg hover:bg-tinta hover:border-tinta transition-colors"
+        disabled={guardando}
+        className="mt-6 w-full h-14 border-2 border-birome bg-birome text-white font-bold uppercase tracking-[0.1em] text-lg hover:bg-tinta hover:border-tinta disabled:opacity-60 disabled:cursor-wait transition-colors"
       >
-        Guardar plan de {nombreMes(borrador.id)}
+        {guardando ? 'Guardando…' : `Guardar plan de ${nombreMes(borrador.id)}`}
       </button>
       <p role="status" aria-live="polite" className="sobre-papel mt-3 min-h-6 text-center font-hand text-lg font-bold text-birome">
         {mensaje || (sucio ? 'Hay cambios sin guardar' : '')}

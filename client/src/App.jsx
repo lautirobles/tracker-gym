@@ -3,12 +3,13 @@ import PlanificadorMes from './Components/PlanificadorMes/PlanificadorMes';
 import TrackerDia from './Components/TrackerDia/TrackerDia';
 import HistoricoMensual from './Components/HistoricoMensual/HistoricoMensual';
 import { IconoHoy, IconoHistorico, IconoPlan } from './Components/Compartido/Iconos';
+import PantallaClave from './Components/PantallaClave/PantallaClave';
 import { useDatosGym } from './data/useDatosGym';
 import { nombreMes } from './data/meses';
 
 export default function App() {
   const [vistaActiva, setVistaActiva] = useState('tracker');
-  const { datos, error, acciones } = useDatosGym();
+  const { datos, error, necesitaClave, usaApi, acciones, ingresarClave, reintentar, cerrarError } = useDatosGym();
 
   const planActivo = datos?.planes.find((p) => p.id === datos.planActivoId) ?? null;
 
@@ -48,12 +49,33 @@ export default function App() {
 
       <main className="flex-1 pb-28 md:pb-12">
         {error && (
-          <p role="alert" className="sobre-papel inline-block ml-[60px] mt-4 font-bold text-correccion">
-            No se pudieron leer o guardar los datos. Recargá la página.
-          </p>
+          <div role="alert" className="ml-[60px] mr-4 mt-4 border-2 border-correccion bg-papel-2 p-3 flex items-start justify-between gap-3">
+            <p className="font-bold text-correccion">
+              {datos ? 'No se pudo guardar: ' : 'No se pudieron cargar los datos: '}
+              <span className="font-normal">{error.message}</span>
+            </p>
+            <button
+              type="button"
+              onClick={datos ? cerrarError : reintentar}
+              className="shrink-0 h-11 px-3 border-2 border-tinta bg-papel font-bold uppercase tracking-[0.08em] text-sm hover:bg-tinta hover:text-papel transition-colors"
+            >
+              {datos ? 'Cerrar' : 'Reintentar'}
+            </button>
+          </div>
         )}
-        {!datos ? (
-          <p className="sobre-papel inline-block ml-[60px] mt-6 font-hand text-xl text-tinta-dim">Cargando…</p>
+        {necesitaClave ? (
+          <PantallaClave onIngresar={ingresarClave} />
+        ) : !datos ? (
+          !error && (
+            <div className="ml-[60px] mr-4 mt-6">
+              <p className="sobre-papel inline-block font-hand text-xl text-tinta-dim">Cargando…</p>
+              {usaApi && (
+                <p className="sobre-papel mt-1 text-sm text-tinta-dim">
+                  La primera carga después de un rato sin uso puede tardar unos segundos.
+                </p>
+              )}
+            </div>
+          )
         ) : (
           <>
             {vistaActiva === 'tracker' && (

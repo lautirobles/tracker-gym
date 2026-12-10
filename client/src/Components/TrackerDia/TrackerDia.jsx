@@ -24,6 +24,21 @@ export default function TrackerDia({ plan, catalogo, registros, salteados, onGua
   const [inputs, setInputs] = useState({});
   const [errores, setErrores] = useState({});
   const [notasAbiertas, setNotasAbiertas] = useState({});
+  // Qué se está guardando ahora (clave de ejercicio o 'dia'), para no mandar dos veces lo mismo
+  const [guardando, setGuardando] = useState(null);
+
+  /** Corre un guardado. Si falla, el error lo muestra App y lo tipeado queda como estaba. */
+  const guardar = async (que, accion) => {
+    setGuardando(que);
+    try {
+      await accion();
+      return true;
+    } catch {
+      return false;
+    } finally {
+      setGuardando(null);
+    }
+  };
 
   if (!plan || plan.dias.length === 0) {
     return (
@@ -62,17 +77,19 @@ export default function TrackerDia({ plan, catalogo, registros, salteados, onGua
       return;
     }
     const nota = String(form.nota).trim();
-    await onGuardarRegistro({
-      planId: plan.id,
-      semana: semanaActiva,
-      diaId: diaActual.id,
-      ejercicioId,
-      peso,
-      reps,
-      ...(nota ? { nota } : {}),
-    });
+    const ok = await guardar(k, () =>
+      onGuardarRegistro({
+        planId: plan.id,
+        semana: semanaActiva,
+        diaId: diaActual.id,
+        ejercicioId,
+        peso,
+        reps,
+        ...(nota ? { nota } : {}),
+      })
+    );
     // Una vez guardado, el registro manda sobre lo tipeado
-    descartarInput(k);
+    if (ok) descartarInput(k);
   };
 
   const handleMarcarSalteado = async () => {
@@ -84,8 +101,13 @@ export default function TrackerDia({ plan, catalogo, registros, salteados, onGua
     ) {
       return;
     }
-    await onMarcarSalteado({ planId: plan.id, semana: semanaActiva, diaId: diaActual.id }, true);
+    await guardar('dia', () =>
+      onMarcarSalteado({ planId: plan.id, semana: semanaActiva, diaId: diaActual.id }, true)
+    );
   };
+
+  const handleDeshacerSalteado = () =>
+    guardar('dia', () => onMarcarSalteado({ planId: plan.id, semana: semanaActiva, diaId: diaActual.id }, false));
 
   return (
     <div className="pl-[60px] pr-4 pt-3 max-w-xl">
@@ -161,8 +183,9 @@ export default function TrackerDia({ plan, catalogo, registros, salteados, onGua
           </p>
           <button
             type="button"
-            onClick={() => onMarcarSalteado({ planId: plan.id, semana: semanaActiva, diaId: diaActual.id }, false)}
-            className="mt-3 h-11 px-4 border-2 border-tinta bg-papel font-bold uppercase tracking-[0.08em] text-sm hover:bg-tinta hover:text-papel transition-colors"
+            onClick={handleDeshacerSalteado}
+            disabled={guardando === 'dia'}
+            className="mt-3 disabled:opacity-60 h-11 px-4 border-2 border-tinta bg-papel font-bold uppercase tracking-[0.08em] text-sm hover:bg-tinta hover:text-papel transition-colors"
           >
             Deshacer
           </button>
@@ -255,9 +278,14 @@ export default function TrackerDia({ plan, catalogo, registros, salteados, onGua
                       type="button"
                       onClick={() => handleGuardar(ex.ejercicioId, form)}
                       aria-label={`Guardar ${nombre}`}
-                      disabled={!modificado}
+                      aria-busy={guardando === k}
+                      disabled={!modificado || guardando === k}
                       className={`h-[58px] border-2 border-tinta inline-flex items-center justify-center transition-colors ${
-                        modificado ? 'bg-tinta text-papel hover:bg-birome' : 'bg-papel-2 text-correccion cursor-default'
+                        guardando === k
+                          ? 'bg-tinta text-papel opacity-60 cursor-wait'
+                          : modificado
+                            ? 'bg-tinta text-papel hover:bg-birome'
+                            : 'bg-papel-2 text-correccion cursor-default'
                       }`}
                     >
                       <IconoCheck />
@@ -300,7 +328,8 @@ export default function TrackerDia({ plan, catalogo, registros, salteados, onGua
             <button
               type="button"
               onClick={handleMarcarSalteado}
-              className="h-11 px-4 border-2 border-dashed border-correccion bg-papel text-correccion font-bold uppercase tracking-[0.08em] text-sm hover:bg-papel-2 transition-colors"
+              disabled={guardando === 'dia'}
+              className="disabled:opacity-60 h-11 px-4 border-2 border-dashed border-correccion bg-papel text-correccion font-bold uppercase tracking-[0.08em] text-sm hover:bg-papel-2 transition-colors"
             >
               No fui este día
             </button>
