@@ -1,109 +1,179 @@
 import { useState } from 'react';
 import { IconoMas } from '../Compartido/Iconos';
+import { NOMBRES_MES, idMes, mesActualId, nombreMes, partesMes } from '../../data/meses';
+import { datosHuerfanos, normalizar } from '../../data/consultas';
+import { crearId } from '../../data/ids';
 
-export default function PlanificadorMes({ planActivo, onGuardarPlan }) {
-  const [mes, setMes] = useState(planActivo?.mes || 'Septiembre 2026');
-  const [totalSemanas, setTotalSemanas] = useState(planActivo?.totalSemanas || 4);
-  const [cantidadDias, setCantidadDias] = useState(planActivo?.dias?.length || 4);
+const SEMANAS_POR_DEFECTO = 5;
+const DIAS_POR_DEFECTO = 3;
 
-  // Inicializar o adaptar la estructura de días
-  const [dias, setDias] = useState(
-    planActivo?.dias || [
-      { id: 1, nombre: 'Pecho y Tríceps', ejercicios: [
-        { id: 101, nombre: 'Press Banca Plano', seriesMeta: '4x8', esClave: true },
-        { id: 102, nombre: 'Press Inclinado Mancuerna', seriesMeta: '3x10', esClave: false },
-        { id: 103, nombre: 'Fondos', seriesMeta: '3x10', esClave: true }
-      ]},
-      { id: 2, nombre: 'Espalda y Bíceps', ejercicios: [
-        { id: 201, nombre: 'Remo con Barra', seriesMeta: '4x8', esClave: true },
-        { id: 202, nombre: 'Jalón al Pecho', seriesMeta: '3x10', esClave: false }
-      ]},
-      { id: 3, nombre: 'Pierna Completa', ejercicios: [
-        { id: 301, nombre: 'Sentadilla Trasera', seriesMeta: '4x6', esClave: true },
-        { id: 302, nombre: 'Prensa', seriesMeta: '3x10', esClave: false }
-      ]},
-      { id: 4, nombre: 'Hombro y Brazos', ejercicios: [
-        { id: 401, nombre: 'Press Militar', seriesMeta: '4x8', esClave: true }
-      ]},
-    ]
-  );
+const nuevoDia = (numero) => ({ id: crearId('dia'), nombre: `Día ${numero}`, ejercicios: [] });
+const planVacio = (id) => ({
+  id,
+  totalSemanas: SEMANAS_POR_DEFECTO,
+  dias: Array.from({ length: DIAS_POR_DEFECTO }, (_, i) => nuevoDia(i + 1)),
+});
 
-  const [diaActivoId, setDiaActivoId] = useState(1);
-  const [guardado, setGuardado] = useState(false);
-  const [nuevoEj, setNuevoEj] = useState({ nombre: '', seriesMeta: '4x8', esClave: false });
+const rotulo = 'sobre-papel inline-block text-xs font-bold uppercase tracking-[0.12em] text-tinta-dim mb-1';
+const entrada =
+  'w-full h-12 border-2 border-tinta bg-papel-2 px-3 font-hand text-xl text-birome placeholder:text-lapiz focus:outline-none focus-visible:outline-3 focus-visible:outline-birome focus-visible:outline-offset-2';
+const botonChico =
+  'h-11 min-w-11 px-2 font-bold uppercase tracking-[0.08em] text-sm text-tinta-dim hover:text-birome hover:bg-papel-2 disabled:text-lapiz disabled:hover:bg-transparent transition-colors';
 
-  // Ajustar cantidad de días
-  const handleCambioCantidadDias = (cant) => {
-    const num = Math.max(1, Math.min(7, parseInt(cant, 10) || 1));
-    setCantidadDias(num);
-    setDias((prev) => {
-      const actualizados = [...prev];
-      if (num > prev.length) {
-        for (let i = prev.length + 1; i <= num; i++) {
-          actualizados.push({ id: i, nombre: `Día ${i}`, ejercicios: [] });
-        }
-      } else {
-        actualizados.splice(num);
-      }
-      return actualizados;
+export default function PlanificadorMes({
+  planes,
+  planActivoId,
+  catalogo,
+  registros,
+  salteados,
+  onGuardarPlan,
+  onActivarPlan,
+  onCrearEjercicio,
+}) {
+  const [borrador, setBorrador] = useState(() => {
+    const activo = planes.find((p) => p.id === planActivoId);
+    return activo ? structuredClone(activo) : planVacio(mesActualId());
+  });
+  const [sucio, setSucio] = useState(false);
+  const [diaActivoId, setDiaActivoId] = useState(null);
+  const [mensaje, setMensaje] = useState('');
+
+  // Formulario para agregar un ejercicio
+  const [busqueda, setBusqueda] = useState('');
+  const [seleccionId, setSeleccionId] = useState(null);
+  const [nuevoMeta, setNuevoMeta] = useState('4x8');
+  const [nuevoClave, setNuevoClave] = useState(false);
+  const [aviso, setAviso] = useState('');
+
+  const nombres = new Map(catalogo.map((e) => [e.id, e.nombre]));
+  const guardado = planes.find((p) => p.id === borrador.id);
+  const esActivo = borrador.id === planActivoId;
+  const { anio, mes } = partesMes(borrador.id);
+  const diaSeleccionado = borrador.dias.find((d) => d.id === diaActivoId) ?? borrador.dias[0];
+
+  const anioActual = new Date().getFullYear();
+  const aniosPlanes = planes.map((p) => partesMes(p.id).anio);
+  const anioDesde = Math.min(anioActual - 1, ...aniosPlanes);
+  const anioHasta = Math.max(anioActual + 1, ...aniosPlanes);
+  const anios = Array.from({ length: anioHasta - anioDesde + 1 }, (_, i) => anioDesde + i);
+
+  const actualizar = (cambio) => {
+    setBorrador(cambio);
+    setSucio(true);
+    setMensaje('');
+  };
+
+  const actualizarDia = (diaId, cambio) =>
+    actualizar((p) => ({ ...p, dias: p.dias.map((d) => (d.id === diaId ? cambio(d) : d)) }));
+
+  const cambiarMes = (nuevoAnio, nuevoMes) => {
+    const id = idMes(nuevoAnio, nuevoMes);
+    if (id === borrador.id) return;
+    if (sucio && !window.confirm('Tenés cambios sin guardar en este mes. ¿Querés descartarlos?')) return;
+    const existente = planes.find((p) => p.id === id);
+    setBorrador(existente ? structuredClone(existente) : planVacio(id));
+    setSucio(false);
+    setDiaActivoId(null);
+    setMensaje('');
+    setAviso('');
+  };
+
+  const cambiarCantidadDias = (valor) => {
+    const num = Number(valor);
+    const sobrantes = borrador.dias.slice(num);
+    if (
+      sobrantes.some((d) => d.ejercicios.length > 0) &&
+      !window.confirm(`Se van a quitar ${sobrantes.map((d) => `"${d.nombre}"`).join(', ')} con sus ejercicios. ¿Seguís?`)
+    ) {
+      return;
+    }
+    const nuevos = Array.from({ length: Math.max(0, num - borrador.dias.length) }, (_, i) =>
+      nuevoDia(borrador.dias.length + i + 1)
+    );
+    actualizar((p) => ({ ...p, dias: [...p.dias.slice(0, num), ...nuevos] }));
+  };
+
+  const moverEjercicio = (diaId, indice, direccion) =>
+    actualizarDia(diaId, (d) => {
+      const ejercicios = [...d.ejercicios];
+      const destino = indice + direccion;
+      [ejercicios[indice], ejercicios[destino]] = [ejercicios[destino], ejercicios[indice]];
+      return { ...d, ejercicios };
     });
-    if (diaActivoId > num) setDiaActivoId(1);
-  };
 
-  const handleNombreDiaChange = (id, nuevoNombre) => {
-    setDias(dias.map((d) => (d.id === id ? { ...d, nombre: nuevoNombre } : d)));
-  };
+  const editarEjercicio = (diaId, ejercicioId, cambios) =>
+    actualizarDia(diaId, (d) => ({
+      ...d,
+      ejercicios: d.ejercicios.map((ex) => (ex.ejercicioId === ejercicioId ? { ...ex, ...cambios } : ex)),
+    }));
 
-  const handleAgregarEjercicio = (e) => {
+  const quitarEjercicio = (diaId, ejercicioId) =>
+    actualizarDia(diaId, (d) => ({ ...d, ejercicios: d.ejercicios.filter((ex) => ex.ejercicioId !== ejercicioId) }));
+
+  // Sugerencias del catálogo mientras se escribe
+  const consulta = normalizar(busqueda);
+  const yaEnDia = new Set(diaSeleccionado?.ejercicios.map((ex) => ex.ejercicioId));
+  const sugerencias =
+    consulta && !seleccionId
+      ? catalogo.filter((e) => normalizar(e.nombre).includes(consulta) && !yaEnDia.has(e.id)).slice(0, 8)
+      : [];
+  const existeEnCatalogo = catalogo.some((e) => normalizar(e.nombre) === consulta);
+  const esNuevo = consulta !== '' && !seleccionId && !existeEnCatalogo;
+
+  const handleAgregarEjercicio = async (e) => {
     e.preventDefault();
-    if (!nuevoEj.nombre.trim()) return;
+    if (!consulta || !diaSeleccionado) return;
 
-    setDias(dias.map((d) => {
-      if (d.id === diaActivoId) {
-        return {
-          ...d,
-          ejercicios: [
-            ...d.ejercicios,
-            {
-              id: Date.now(),
-              nombre: nuevoEj.nombre.trim(),
-              seriesMeta: nuevoEj.seriesMeta.trim() || '4x8',
-              esClave: Boolean(nuevoEj.esClave),
-            },
-          ],
-        };
-      }
-      return d;
+    const ejercicio =
+      catalogo.find((x) => x.id === seleccionId) ??
+      catalogo.find((x) => normalizar(x.nombre) === consulta) ??
+      (await onCrearEjercicio(busqueda));
+
+    if (yaEnDia.has(ejercicio.id)) {
+      setAviso(`${ejercicio.nombre} ya está en este día.`);
+      return;
+    }
+
+    actualizarDia(diaSeleccionado.id, (d) => ({
+      ...d,
+      ejercicios: [
+        ...d.ejercicios,
+        { ejercicioId: ejercicio.id, seriesMeta: nuevoMeta.trim() || '4x8', esClave: nuevoClave },
+      ],
     }));
-
-    setNuevoEj({ nombre: '', seriesMeta: '4x8', esClave: false });
+    setBusqueda('');
+    setSeleccionId(null);
+    setNuevoMeta('4x8');
+    setNuevoClave(false);
+    setAviso('');
   };
 
-  const handleEliminarEjercicio = (diaId, ejId) => {
-    setDias(dias.map((d) => {
-      if (d.id === diaId) {
-        return { ...d, ejercicios: d.ejercicios.filter((ex) => ex.id !== ejId) };
-      }
-      return d;
-    }));
-  };
-
-  const handleGuardar = () => {
+  const handleGuardar = async () => {
     const plan = {
-      mes,
-      totalSemanas: parseInt(totalSemanas, 10),
-      dias,
+      ...borrador,
+      dias: borrador.dias.map((d, i) => ({ ...d, nombre: d.nombre.trim() || `Día ${i + 1}` })),
     };
-    onGuardarPlan(plan);
-    setGuardado(true);
-    setTimeout(() => setGuardado(false), 2500);
+    const huerfanos = datosHuerfanos(plan, registros, salteados);
+    const perdidos = huerfanos.registros.length + huerfanos.salteados.length;
+    if (
+      perdidos > 0 &&
+      !window.confirm(
+        `Con estos cambios se borran ${perdidos} ${perdidos === 1 ? 'dato anotado' : 'datos anotados'} de ${nombreMes(plan.id)} (semanas, días o ejercicios que quitaste). ¿Seguís?`
+      )
+    ) {
+      return;
+    }
+    const nuevo = !guardado;
+    await onGuardarPlan(plan, { activar: nuevo });
+    setBorrador(plan);
+    setSucio(false);
+    setMensaje(nuevo ? 'Plan guardado. Ya lo podés usar en Hoy.' : 'Plan guardado');
   };
 
-  const diaSeleccionado = dias.find((d) => d.id === diaActivoId) || dias[0];
-
-  const rotulo = 'sobre-papel inline-block text-xs font-bold uppercase tracking-[0.12em] text-tinta-dim mb-1';
-  const entrada =
-    'w-full h-12 border-2 border-tinta bg-papel-2 px-3 font-hand text-xl text-birome placeholder:text-lapiz focus:outline-none focus-visible:outline-3 focus-visible:outline-birome focus-visible:outline-offset-2';
+  const handleActivar = async () => {
+    await onActivarPlan(borrador.id);
+    setMensaje('Ahora Hoy usa este mes');
+  };
 
   return (
     <div className="pl-[60px] pr-4 pt-4 max-w-2xl">
@@ -114,51 +184,92 @@ export default function PlanificadorMes({ planActivo, onGuardarPlan }) {
         <p className="sobre-papel mt-1 text-tinta-dim">Definí la estructura y después anotá tus pesos contra ella.</p>
       </header>
 
-      <section aria-label="Parámetros del mes" className="grid grid-cols-1 sm:grid-cols-3 gap-3 pb-5 border-b-2 border-tinta">
-        <label className="block">
-          <span className={rotulo}>Mes</span>
-          <input type="text" value={mes} onChange={(e) => setMes(e.target.value)} className={entrada} />
-        </label>
-        <label className="block">
-          <span className={rotulo}>Duración (semanas)</span>
-          <input
-            type="number"
-            inputMode="numeric"
-            min="1"
-            max="8"
-            value={totalSemanas}
-            onChange={(e) => setTotalSemanas(e.target.value)}
-            className={`${entrada} text-center font-bold text-2xl`}
-          />
-        </label>
-        <label className="block">
-          <span className={rotulo}>Días por semana</span>
-          <select
-            value={cantidadDias}
-            onChange={(e) => handleCambioCantidadDias(e.target.value)}
-            className={`${entrada} cursor-pointer`}
-          >
-            {[1, 2, 3, 4, 5].map((dia) => (
-              <option key={dia} value={dia}>
-                {dia} {dia === 1 ? 'día' : 'días'}
-              </option>
-            ))}
-          </select>
-        </label>
+      <section aria-label="Parámetros del mes" className="pb-5 border-b-2 border-tinta">
+        <div className="grid grid-cols-[1fr_7rem] gap-3">
+          <label className="block">
+            <span className={rotulo}>Mes</span>
+            <select value={mes} onChange={(e) => cambiarMes(anio, Number(e.target.value))} className={`${entrada} cursor-pointer`}>
+              {NOMBRES_MES.map((nombre, i) => (
+                <option key={nombre} value={i + 1}>
+                  {nombre}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="block">
+            <span className={rotulo}>Año</span>
+            <select value={anio} onChange={(e) => cambiarMes(Number(e.target.value), mes)} className={`${entrada} cursor-pointer`}>
+              {anios.map((a) => (
+                <option key={a} value={a}>
+                  {a}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+
+        <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 min-h-11">
+          <span className="sobre-papel font-hand text-lg text-tinta-dim pr-1">
+            {!guardado ? 'Mes nuevo, todavía sin guardar' : esActivo ? 'Es el mes que usás en Hoy' : 'Mes guardado'}
+          </span>
+          {guardado && !esActivo && (
+            <button
+              type="button"
+              onClick={handleActivar}
+              className="h-11 px-3 border-2 border-tinta bg-papel font-bold uppercase tracking-[0.08em] text-sm hover:bg-tinta hover:text-papel transition-colors"
+            >
+              Usar este mes en Hoy
+            </button>
+          )}
+        </div>
+
+        <div className="mt-3 grid grid-cols-2 gap-3">
+          <label className="block">
+            <span className={rotulo}>Duración</span>
+            <select
+              value={borrador.totalSemanas}
+              onChange={(e) => actualizar((p) => ({ ...p, totalSemanas: Number(e.target.value) }))}
+              className={`${entrada} cursor-pointer`}
+            >
+              {Array.from({ length: 8 }, (_, i) => i + 1).map((n) => (
+                <option key={n} value={n}>
+                  {n} {n === 1 ? 'semana' : 'semanas'}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="block">
+            <span className={rotulo}>Días por semana</span>
+            <select
+              value={borrador.dias.length}
+              onChange={(e) => cambiarCantidadDias(e.target.value)}
+              className={`${entrada} cursor-pointer`}
+            >
+              {Array.from({ length: 7 }, (_, i) => i + 1).map((n) => (
+                <option key={n} value={n}>
+                  {n} {n === 1 ? 'día' : 'días'}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
       </section>
 
       <div className="mt-4 flex gap-2 overflow-x-auto pb-1 scrollbar-none" role="group" aria-label="Días del plan">
-        {dias.map((d) => (
+        {borrador.dias.map((d, i) => (
           <button
             key={d.id}
             type="button"
-            onClick={() => setDiaActivoId(d.id)}
-            aria-pressed={diaActivoId === d.id}
+            onClick={() => {
+              setDiaActivoId(d.id);
+              setAviso('');
+            }}
+            aria-pressed={diaSeleccionado?.id === d.id}
             className={`h-11 px-3 shrink-0 whitespace-nowrap border-2 font-bold uppercase tracking-[0.05em] text-sm transition-colors ${
-              diaActivoId === d.id ? 'bg-birome border-birome text-white' : 'bg-papel border-tinta hover:bg-papel-2'
+              diaSeleccionado?.id === d.id ? 'bg-birome border-birome text-white' : 'bg-papel border-tinta hover:bg-papel-2'
             }`}
           >
-            {d.nombre || `Día ${d.id}`} <span className="tnum opacity-70">({d.ejercicios.length})</span>
+            {d.nombre || `Día ${i + 1}`} <span className="tnum opacity-70">({d.ejercicios.length})</span>
           </button>
         ))}
       </div>
@@ -170,7 +281,7 @@ export default function PlanificadorMes({ planActivo, onGuardarPlan }) {
             <input
               type="text"
               value={diaSeleccionado.nombre}
-              onChange={(e) => handleNombreDiaChange(diaSeleccionado.id, e.target.value)}
+              onChange={(e) => actualizarDia(diaSeleccionado.id, (d) => ({ ...d, nombre: e.target.value }))}
               placeholder="Ej. Pecho y Tríceps"
               className={`${entrada} font-bold`}
             />
@@ -178,24 +289,54 @@ export default function PlanificadorMes({ planActivo, onGuardarPlan }) {
 
           <form onSubmit={handleAgregarEjercicio} className="mt-4 border-2 border-tinta bg-papel p-3">
             <div className="grid grid-cols-1 sm:grid-cols-[1fr_8rem] gap-2">
-              <label className="block">
-                <span className={rotulo}>Ejercicio</span>
-                <input
-                  type="text"
-                  placeholder="Ej. Press Banca"
-                  value={nuevoEj.nombre}
-                  onChange={(e) => setNuevoEj({ ...nuevoEj, nombre: e.target.value })}
-                  className={entrada}
-                  required
-                />
-              </label>
+              <div>
+                <label className="block">
+                  <span className={rotulo}>Ejercicio</span>
+                  <input
+                    type="text"
+                    placeholder="Buscá o escribí uno nuevo"
+                    value={busqueda}
+                    onChange={(e) => {
+                      setBusqueda(e.target.value);
+                      setSeleccionId(null);
+                      setAviso('');
+                    }}
+                    autoComplete="off"
+                    className={entrada}
+                    required
+                  />
+                </label>
+                {sugerencias.length > 0 && (
+                  <ul className="border-2 border-t-0 border-tinta bg-papel-2" aria-label="Ejercicios de tu lista">
+                    {sugerencias.map((s) => (
+                      <li key={s.id}>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setBusqueda(s.nombre);
+                            setSeleccionId(s.id);
+                          }}
+                          className="w-full min-h-11 px-3 text-left font-bold hover:bg-papel border-b border-cuadro last:border-b-0"
+                        >
+                          {s.nombre}
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {esNuevo && (
+                  <p className="mt-1 text-sm text-tinta-dim">
+                    No está en tu lista: se agrega como ejercicio nuevo.
+                  </p>
+                )}
+              </div>
               <label className="block">
                 <span className={rotulo}>Series x reps</span>
                 <input
                   type="text"
                   placeholder="4x8"
-                  value={nuevoEj.seriesMeta}
-                  onChange={(e) => setNuevoEj({ ...nuevoEj, seriesMeta: e.target.value })}
+                  value={nuevoMeta}
+                  onChange={(e) => setNuevoMeta(e.target.value)}
                   className={`${entrada} text-center font-bold text-2xl`}
                 />
               </label>
@@ -204,8 +345,8 @@ export default function PlanificadorMes({ planActivo, onGuardarPlan }) {
               <label className="flex items-center gap-2 min-h-11 cursor-pointer">
                 <input
                   type="checkbox"
-                  checked={nuevoEj.esClave}
-                  onChange={(e) => setNuevoEj({ ...nuevoEj, esClave: e.target.checked })}
+                  checked={nuevoClave}
+                  onChange={(e) => setNuevoClave(e.target.checked)}
                   className="size-5 accent-correccion"
                 />
                 <span className="font-bold uppercase tracking-[0.06em] text-sm">Ejercicio clave</span>
@@ -215,9 +356,14 @@ export default function PlanificadorMes({ planActivo, onGuardarPlan }) {
                 className="h-11 px-4 inline-flex items-center gap-2 border-2 border-tinta bg-tinta text-papel font-bold uppercase tracking-[0.08em] text-sm hover:bg-birome hover:border-birome transition-colors"
               >
                 <IconoMas />
-                Agregar
+                {esNuevo ? 'Crear y agregar' : 'Agregar'}
               </button>
             </div>
+            {aviso && (
+              <p role="alert" className="mt-2 text-sm font-bold text-correccion">
+                {aviso}
+              </p>
+            )}
           </form>
 
           <ul className="mt-4">
@@ -226,28 +372,64 @@ export default function PlanificadorMes({ planActivo, onGuardarPlan }) {
                 Este día todavía no tiene ejercicios.
               </li>
             ) : (
-              diaSeleccionado.ejercicios.map((ex, idx) => (
-                <li key={ex.id} className="flex items-center gap-3 py-2.5 border-t-2 border-tinta">
-                  <span className="sobre-papel w-6 font-hand text-xl text-birome tnum">{idx + 1}</span>
-                  <div className="min-w-0 flex-1">
-                    <span className="sobre-papel font-bold text-lg leading-tight pr-1">{ex.nombre}</span>
-                    <span className="sobre-papel font-hand text-lg text-birome tnum pr-1">{ex.seriesMeta}</span>
-                    {ex.esClave && (
-                      <span className="sobre-papel inline-block -rotate-3 border-2 border-correccion text-correccion font-bold uppercase text-xs tracking-[0.08em] px-2 rounded-[50%/60%]">
-                        Clave
-                      </span>
-                    )}
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => handleEliminarEjercicio(diaSeleccionado.id, ex.id)}
-                    aria-label={`Quitar ${ex.nombre}`}
-                    className="h-11 px-3 font-bold uppercase tracking-[0.08em] text-sm text-tinta-dim hover:text-correccion hover:bg-papel-2 transition-colors"
-                  >
-                    Quitar
-                  </button>
-                </li>
-              ))
+              diaSeleccionado.ejercicios.map((ex, idx) => {
+                const nombre = nombres.get(ex.ejercicioId) ?? 'Ejercicio';
+                return (
+                  <li key={ex.ejercicioId} className="py-2.5 border-t-2 border-tinta">
+                    <div className="flex items-center gap-3">
+                      <span className="sobre-papel w-6 font-hand text-xl text-birome tnum">{idx + 1}</span>
+                      <span className="sobre-papel min-w-0 flex-1 font-bold text-lg leading-tight pr-1">{nombre}</span>
+                      <button
+                        type="button"
+                        onClick={() => moverEjercicio(diaSeleccionado.id, idx, -1)}
+                        disabled={idx === 0}
+                        aria-label={`Subir ${nombre}`}
+                        className={botonChico}
+                      >
+                        ↑
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => moverEjercicio(diaSeleccionado.id, idx, 1)}
+                        disabled={idx === diaSeleccionado.ejercicios.length - 1}
+                        aria-label={`Bajar ${nombre}`}
+                        className={botonChico}
+                      >
+                        ↓
+                      </button>
+                    </div>
+                    <div className="mt-1.5 pl-9 flex flex-wrap items-center gap-x-4 gap-y-1">
+                      <label className="flex items-center gap-2">
+                        <span className="text-xs font-bold uppercase tracking-[0.1em] text-tinta-dim">Meta</span>
+                        <input
+                          type="text"
+                          value={ex.seriesMeta}
+                          onChange={(e) => editarEjercicio(diaSeleccionado.id, ex.ejercicioId, { seriesMeta: e.target.value })}
+                          aria-label={`Series x reps de ${nombre}`}
+                          className="w-20 h-11 border-2 border-tinta bg-papel-2 text-center font-hand font-bold text-xl text-birome focus:outline-none focus-visible:outline-3 focus-visible:outline-birome focus-visible:outline-offset-2"
+                        />
+                      </label>
+                      <label className="flex items-center gap-2 min-h-11 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={ex.esClave}
+                          onChange={(e) => editarEjercicio(diaSeleccionado.id, ex.ejercicioId, { esClave: e.target.checked })}
+                          className="size-5 accent-correccion"
+                        />
+                        <span className="font-bold uppercase tracking-[0.06em] text-sm">Clave</span>
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => quitarEjercicio(diaSeleccionado.id, ex.ejercicioId)}
+                        aria-label={`Quitar ${nombre}`}
+                        className={`${botonChico} ml-auto hover:text-correccion`}
+                      >
+                        Quitar
+                      </button>
+                    </div>
+                  </li>
+                );
+              })
             )}
           </ul>
         </section>
@@ -258,10 +440,10 @@ export default function PlanificadorMes({ planActivo, onGuardarPlan }) {
         onClick={handleGuardar}
         className="mt-6 w-full h-14 border-2 border-birome bg-birome text-white font-bold uppercase tracking-[0.1em] text-lg hover:bg-tinta hover:border-tinta transition-colors"
       >
-        Guardar plan del mes
+        Guardar plan de {nombreMes(borrador.id)}
       </button>
-      <p role="status" aria-live="polite" className="sobre-papel mt-3 h-6 text-center font-hand text-lg font-bold text-birome">
-        {guardado ? 'Plan guardado' : ''}
+      <p role="status" aria-live="polite" className="sobre-papel mt-3 min-h-6 text-center font-hand text-lg font-bold text-birome">
+        {mensaje || (sucio ? 'Hay cambios sin guardar' : '')}
       </p>
     </div>
   );

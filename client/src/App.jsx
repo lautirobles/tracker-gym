@@ -1,80 +1,16 @@
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import PlanificadorMes from './Components/PlanificadorMes/PlanificadorMes';
 import TrackerDia from './Components/TrackerDia/TrackerDia';
 import HistoricoMensual from './Components/HistoricoMensual/HistoricoMensual';
 import { IconoHoy, IconoHistorico, IconoPlan } from './Components/Compartido/Iconos';
+import { useDatosGym } from './data/useDatosGym';
+import { nombreMes } from './data/meses';
 
 export default function App() {
   const [vistaActiva, setVistaActiva] = useState('tracker');
+  const { datos, error, acciones } = useDatosGym();
 
-  // Cargar plan maestro de localStorage
-  const [plan, setPlan] = useState(() => {
-    const saved = localStorage.getItem('gym_plan');
-    return saved
-      ? JSON.parse(saved)
-      : {
-          mes: 'Septiembre 2026',
-          totalSemanas: 4,
-          dias: [
-            {
-              id: 1,
-              nombre: 'Pecho y Tríceps',
-              ejercicios: [
-                { id: 101, nombre: 'Press Banca Plano', seriesMeta: '4x8', esClave: true },
-                { id: 102, nombre: 'Press Inclinado Mancuerna', seriesMeta: '3x10', esClave: false },
-                { id: 103, nombre: 'Fondos', seriesMeta: '3x10', esClave: true },
-              ],
-            },
-            {
-              id: 2,
-              nombre: 'Espalda y Bíceps',
-              ejercicios: [
-                { id: 201, nombre: 'Remo con Barra', seriesMeta: '4x8', esClave: true },
-                { id: 202, nombre: 'Jalón al Pecho', seriesMeta: '3x10', esClave: false },
-              ],
-            },
-          ],
-        };
-  });
-
-  // Cargar registros semanales de localStorage
-  const [logs, setLogs] = useState(() => {
-    const saved = localStorage.getItem('gym_logs');
-    return saved
-      ? JSON.parse(saved)
-      : [
-          { mes: 'Septiembre 2026', semana: 1, diaId: 1, ejercicioId: 101, peso: 80, reps: 8 },
-          { mes: 'Septiembre 2026', semana: 2, diaId: 1, ejercicioId: 101, peso: 82.5, reps: 8 },
-        ];
-  });
-
-  // Guardar en localStorage ante cualquier cambio
-  useEffect(() => {
-    localStorage.setItem('gym_plan', JSON.stringify(plan));
-  }, [plan]);
-
-  useEffect(() => {
-    localStorage.setItem('gym_logs', JSON.stringify(logs));
-  }, [logs]);
-
-  const handleGuardarPlan = (nuevoPlan) => {
-    setPlan(nuevoPlan);
-  };
-
-  const handleGuardarLog = (nuevoLog) => {
-    setLogs((prev) => {
-      // Reemplaza si ya existe para esa semana y ejercicio, o agrega
-      const filtrados = prev.filter(
-        (l) =>
-          !(
-            l.mes === nuevoLog.mes &&
-            l.semana === nuevoLog.semana &&
-            l.ejercicioId === nuevoLog.ejercicioId
-          )
-      );
-      return [...filtrados, nuevoLog];
-    });
-  };
+  const planActivo = datos?.planes.find((p) => p.id === datos.planActivoId) ?? null;
 
   const pestanas = [
     { id: 'tracker', etiqueta: 'Hoy', Icono: IconoHoy },
@@ -88,7 +24,7 @@ export default function App() {
         <div className="flex items-center justify-between gap-4 pl-[60px] pr-4 h-14">
           <div className="flex items-baseline gap-3 min-w-0">
             <span className="font-bold text-xl uppercase tracking-[0.08em] leading-none">Mi planilla</span>
-            <span className="font-hand text-lg text-birome truncate">{plan?.mes}</span>
+            <span className="font-hand text-lg text-birome truncate">{planActivo ? nombreMes(planActivo.id) : ''}</span>
           </div>
 
           {/* Pestañas de escritorio */}
@@ -111,12 +47,48 @@ export default function App() {
       </header>
 
       <main className="flex-1 pb-28 md:pb-12">
-        {vistaActiva === 'tracker' && (
-          <TrackerDia plan={plan} logs={logs} onGuardarLog={handleGuardarLog} />
+        {error && (
+          <p role="alert" className="sobre-papel inline-block ml-[60px] mt-4 font-bold text-correccion">
+            No se pudieron leer o guardar los datos. Recargá la página.
+          </p>
         )}
-        {vistaActiva === 'historico' && <HistoricoMensual plan={plan} logs={logs} />}
-        {vistaActiva === 'planificador' && (
-          <PlanificadorMes planActivo={plan} onGuardarPlan={handleGuardarPlan} />
+        {!datos ? (
+          <p className="sobre-papel inline-block ml-[60px] mt-6 font-hand text-xl text-tinta-dim">Cargando…</p>
+        ) : (
+          <>
+            {vistaActiva === 'tracker' && (
+              <TrackerDia
+                key={planActivo?.id ?? 'sin-plan'}
+                plan={planActivo}
+                catalogo={datos.catalogo}
+                registros={datos.registros}
+                salteados={datos.salteados}
+                onGuardarRegistro={acciones.guardarRegistro}
+                onMarcarSalteado={acciones.marcarSalteado}
+              />
+            )}
+            {vistaActiva === 'historico' && (
+              <HistoricoMensual
+                planes={datos.planes}
+                planActivoId={datos.planActivoId}
+                catalogo={datos.catalogo}
+                registros={datos.registros}
+                salteados={datos.salteados}
+              />
+            )}
+            {vistaActiva === 'planificador' && (
+              <PlanificadorMes
+                planes={datos.planes}
+                planActivoId={datos.planActivoId}
+                catalogo={datos.catalogo}
+                registros={datos.registros}
+                salteados={datos.salteados}
+                onGuardarPlan={acciones.guardarPlan}
+                onActivarPlan={acciones.activarPlan}
+                onCrearEjercicio={acciones.crearEjercicio}
+              />
+            )}
+          </>
         )}
       </main>
 
