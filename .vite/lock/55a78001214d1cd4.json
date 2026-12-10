@@ -1,0 +1,14 @@
+{
+  "command": "dev",
+  "root": "C:/Users/latir/OneDrive/Desktop/Programacion/tracker-gym",
+  "configFile": null,
+  "mode": "development",
+  "pid": 25288,
+  "startTime": "win32:639319395627426092",
+  "urls": {
+    "local": [
+      "http://localhost:5200/"
+    ],
+    "network": []
+  }
+}
