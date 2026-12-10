@@ -5,11 +5,8 @@ Node + Express + PostgreSQL. Guarda el catálogo de ejercicios, los planes por m
 ## Estructura
 
 ```
-api/
-  index.js            Punto de entrada en Vercel (exporta la app)
-vercel.json           Manda todas las rutas a api/index.js
 src/
-  index.js            Servidor local (npm run dev)
+  index.js            Punto de entrada: exporta la app (Vercel) y la levanta con listen en local
   app.js              Express: CORS, JSON, rutas, errores
   config.js           Variables de entorno
   autenticacion.js    Token Bearer (API_TOKEN)
@@ -72,7 +69,7 @@ Son dos proyectos de Vercel sobre el mismo repositorio: la API y el cliente. Sub
 2. Variable `VITE_API_URL` = `https://<tu-api>.vercel.app`.
 3. Deploy. Copiá la URL del cliente, ponela en `CORS_ORIGEN` de la API y volvé a desplegar la API (*Deployments → Redeploy*).
 
-**Cómo corre en Vercel:** `api/index.js` exporta la app de Express y `vercel.json` manda todas las rutas ahí, así que funciona igual que en local. `src/index.js` (con `listen`) solo se usa en local.
+**Cómo corre en Vercel:** Vercel detecta Express solo y corre la app exportada por `src/index.js` como una función. No hace falta `vercel.json` ni carpeta `api/`. El `listen` de ese archivo solo se ejecuta en local (en Vercel existe la variable `VERCEL`).
 
 **Ojo con los deploys de preview:** si `DATABASE_URL` también está definida para *Preview*, los deploys de ramas usan (y migran) la misma base. La integración de Neon puede crear una rama de base por preview; si no, dejá `DATABASE_URL` solo en *Production*.
 
