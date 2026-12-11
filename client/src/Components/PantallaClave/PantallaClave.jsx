@@ -3,14 +3,21 @@ import { useState } from 'react';
 /** Pide la clave de la API una sola vez; queda guardada en este navegador. */
 export default function PantallaClave({ onIngresar }) {
   const [clave, setClave] = useState('');
-  const [estado, setEstado] = useState('inicial'); // inicial | probando | incorrecta
+  const [estado, setEstado] = useState('inicial'); // inicial | probando | incorrecta | bloqueada
+  const [mensajeBloqueo, setMensajeBloqueo] = useState('');
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (!clave.trim()) return;
     setEstado('probando');
-    const ok = await onIngresar(clave);
-    if (!ok) setEstado('incorrecta');
+    const resultado = await onIngresar(clave);
+    if (resultado === true) return;
+    if (resultado?.estado === 429) {
+      setMensajeBloqueo(resultado.message);
+      setEstado('bloqueada');
+    } else {
+      setEstado('incorrecta');
+    }
   };
 
   return (
@@ -47,7 +54,7 @@ export default function PantallaClave({ onIngresar }) {
           {estado === 'probando' ? 'Probando…' : 'Entrar'}
         </button>
         <p role="alert" className="sobre-papel mt-3 min-h-6 font-bold text-correccion">
-          {estado === 'incorrecta' ? 'Esa clave no es correcta.' : ''}
+          {estado === 'incorrecta' ? 'Esa clave no es correcta.' : estado === 'bloqueada' ? mensajeBloqueo : ''}
         </p>
       </form>
     </div>

@@ -11,11 +11,12 @@ export function useDatosGym() {
   const [necesitaClave, setNecesitaClave] = useState(false);
 
   const registrarError = useCallback((e) => {
-    if (e?.estado === 401) setNecesitaClave(true);
+    // 401 = falta o es incorrecta la clave; 429 = demasiados intentos (lo explica la pantalla de la clave)
+    if (e?.estado === 401 || e?.estado === 429) setNecesitaClave(true);
     else setError(e);
   }, []);
 
-  /** Devuelve true si pudo leer los datos. */
+  /** Devuelve true si pudo leer los datos; si no, el error. */
   const recargar = useCallback(async () => {
     try {
       setDatos(await repositorio.obtenerDatos());
@@ -24,7 +25,7 @@ export function useDatosGym() {
       return true;
     } catch (e) {
       registrarError(e);
-      return false;
+      return e;
     }
   }, [registrarError]);
 
@@ -61,6 +62,7 @@ export function useDatosGym() {
     marcarSalteado: (dia, salteado) => ejecutar(() => repositorio.marcarSalteado(dia, salteado)),
   };
 
+  /** Prueba una clave. Devuelve true si entró; si no, el error (estado 401 o 429). */
   const ingresarClave = async (clave) => {
     repositorio.guardarClave(clave);
     setError(null);
