@@ -5,12 +5,9 @@ import { config } from './config.js';
 import { pool } from './db/pool.js';
 
 if (!process.env.VERCEL) {
-  if (config.produccion && !config.apiToken) {
-    console.warn('Atención: API_TOKEN no está definido; cualquiera con la URL puede usar la API.');
-  }
-
   const servidor = app.listen(config.puerto, () => {
     console.log(`API escuchando en http://localhost:${config.puerto}`);
+    if (!config.apiToken) console.warn('Atención: sin API_TOKEN la API queda abierta (solo se permite en local).');
   });
 
   const cerrar = () => {

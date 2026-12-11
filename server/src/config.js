@@ -13,5 +13,10 @@ export const config = {
     .map((o) => o.trim())
     .filter(Boolean),
   apiToken: process.env.API_TOKEN || null,
-  produccion: process.env.NODE_ENV === 'production',
+  // Vercel siempre define VERCEL; en producción la API no funciona sin API_TOKEN.
+  produccion: process.env.NODE_ENV === 'production' || Boolean(process.env.VERCEL),
+  // Límite de intentos con clave incorrecta: tras INTENTOS_MAX fallos seguidos desde
+  // la misma IP, esa IP queda bloqueada BLOQUEO_MINUTOS (y ese mismo tiempo cuenta como ventana).
+  intentosMax: Number(process.env.INTENTOS_MAX) || 5,
+  bloqueoMinutos: Number(process.env.BLOQUEO_MINUTOS) || 15,
 };

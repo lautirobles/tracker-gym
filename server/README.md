@@ -9,7 +9,8 @@ src/
   index.js            Punto de entrada: exporta la app (Vercel) y la levanta con listen en local
   app.js              Express: CORS, JSON, rutas, errores
   config.js           Variables de entorno
-  autenticacion.js    Token Bearer (API_TOKEN)
+  autenticacion.js    Token Bearer (API_TOKEN) y bloqueo por intentos
+  intentos.js         Intentos fallidos por IP (guardados en la base, como hash)
   rutas.js            Endpoints
   validacion.js       Esquemas de entrada (zod)
   repositorio.js      SQL (mismas funciones que client/src/data/repositorio.js)
@@ -72,6 +73,13 @@ Son dos proyectos de Vercel sobre el mismo repositorio: la API y el cliente. Sub
 **Cómo corre en Vercel:** Vercel detecta Express solo y corre la app exportada por `src/index.js` como una función. No hace falta `vercel.json` ni carpeta `api/`. El `listen` de ese archivo solo se ejecuta en local (en Vercel existe la variable `VERCEL`).
 
 **Ojo con los deploys de preview:** si `DATABASE_URL` también está definida para *Preview*, los deploys de ramas usan (y migran) la misma base. La integración de Neon puede crear una rama de base por preview; si no, dejá `DATABASE_URL` solo en *Production*.
+
+## Seguridad
+
+- **Clave obligatoria en producción:** si `API_TOKEN` no está definido en Vercel, la API responde 503 a todo (salvo `/api/salud`). Tiene que estar cargada en **todos** los entornos donde despliegues (Production y Preview).
+- **Límite de intentos:** tras 5 claves incorrectas seguidas desde la misma IP, esa IP queda bloqueada 15 minutos (responde 429 con `Retry-After`, incluso si después manda la clave correcta). Se puede cambiar con `INTENTOS_MAX` y `BLOQUEO_MINUTOS`. Entrar sin clave (como hace la app en la primera carga) no cuenta como intento. Los intentos se guardan en la tabla `intentos_fallidos` con un hash de la IP, no la IP.
+- **Cliente:** `client/vercel.json` agrega una política de seguridad de contenido (CSP) y otros encabezados. Permite pedidos a `https://*.vercel.app`; si querés ser más estricto, cambiá ese valor de `connect-src` por la URL exacta de tu API.
+- **Rotar la clave:** cambiá `API_TOKEN` en Vercel, redesplegá la API y volvé a ingresarla en cada dispositivo.
 
 ## Migraciones
 
